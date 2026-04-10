@@ -1,0 +1,8 @@
+To fix the session table error, update your .env file:
+
+Change: SESSION_DRIVER=database
+To:     SESSION_DRIVER=file
+
+Then run: php artisan config:cache
+
+This will use file-based sessions instead of database sessions.
