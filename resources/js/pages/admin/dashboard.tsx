@@ -7,23 +7,56 @@ interface DashboardProps {
     totalContestants: number;
     activeContestants: number;
     eliminatedContestants: number;
+    disqualifiedContestants: number;
+    eliminatedList: Array<{
+        id: number;
+        name: string;
+        status: string;
+        updated_at: string;
+    }>;
+    disqualifiedList: Array<{
+        id: number;
+        name: string;
+        status: string;
+        updated_at: string;
+    }>;
     categories: Array<{
         name: string;
         total_scores: number;
         avg_score: number;
     }>;
-    recentScores: Array<{
-        id: number;
-        value: number;
-        contestant_name: string;
-        category_name: string;
-        judge_name: string;
-        created_at: string;
-    }>;
+    recentScores: {
+        data: Array<{
+            id: number;
+            value: number;
+            contestant_name: string;
+            category_name: string;
+            judge_name: string;
+            created_at: string;
+        }>;
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+    };
     rankings: Array<{
+        id: number;
         name: string;
         status: string;
         total_score: number;
+        category_breakdown: Record<string, {
+            total_score: number;
+            total_percentage: number;
+            weighted_score: number;
+            judges: string[];
+            criteria: Array<{
+                name: string;
+                percentage: number;
+                score: number;
+                weighted_score: number;
+                judge: string;
+            }>;
+        }>;
     }>;
     auth: {
         user: {
@@ -37,7 +70,66 @@ export default function Dashboard() {
     const { props } = usePage<any>();
     console.log('Dashboard props:', props); // Debug log
     
-    const { totalContestants = 0, activeContestants = 0, eliminatedContestants = 0, categories = [], recentScores = [], rankings = [], auth } = props;
+    const { totalContestants = 0, activeContestants = 0, eliminatedContestants = 0, disqualifiedContestants = 0, eliminatedList = [], disqualifiedList = [], categories = [], recentScores = [], rankings = [], auth } = props;
+    
+    // State for rankings pagination and filtering
+    const [currentPage, setCurrentPage] = useState(1);
+    const [itemsPerPage, setItemsPerPage] = useState(5);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [selectedCategory, setSelectedCategory] = useState('all');
+    const [selectedJudge, setSelectedJudge] = useState('all');
+    const [expandedRankings, setExpandedRankings] = useState<Set<number>>(new Set());
+    const [sortBy, setSortBy] = useState<'rank' | 'name' | 'score'>('rank');
+    
+    // Extract unique categories and judges from rankings
+    const allCategories = Array.from(new Set(
+        rankings.flatMap((r: any) => Object.keys(r.category_breakdown || {}))
+    )).sort();
+    
+    const allJudges = Array.from(new Set(
+        rankings.flatMap((r: any) => 
+            Object.values(r.category_breakdown || {}).flatMap((cb: any) => cb.judges || [])
+        )
+    )).sort();
+    // Filter and sort rankings
+    const filteredRankings = rankings.filter((ranking: any) => {
+        const matchesSearch = ranking.name.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesCategory = selectedCategory === 'all' || Object.keys(ranking.category_breakdown || {}).includes(selectedCategory);
+        const matchesJudge = selectedJudge === 'all' || 
+            Object.values(ranking.category_breakdown || {}).some((cb: any) => cb.judges?.includes(selectedJudge));
+        return matchesSearch && matchesCategory && matchesJudge;
+    });
+
+    const sortedRankings = [...filteredRankings].sort((a, b) => {
+        switch (sortBy) {
+            case 'name':
+                return a.name.localeCompare(b.name);
+            case 'score':
+                return b.total_score - a.total_score;
+            case 'rank':
+            default:
+                return b.total_score - a.total_score; // Default sort by score (rank)
+        }
+    });
+
+    // Pagination
+    const totalPages = Math.ceil(sortedRankings.length / itemsPerPage);
+    const startIndex = (currentPage - 1) * itemsPerPage;
+    const paginatedRankings = sortedRankings.slice(startIndex, startIndex + itemsPerPage);
+
+    // Toggle expanded state for ranking details
+    const toggleExpanded = (rankingId: number) => {
+        setExpandedRankings(prev => {
+            const newSet = new Set(prev);
+            if (newSet.has(rankingId)) {
+                newSet.delete(rankingId);
+            } else {
+                newSet.add(rankingId);
+            }
+            return newSet;
+        });
+    };
+
     const eliminationPercentage = totalContestants > 0 ? Math.round((eliminatedContestants / totalContestants) * 100) : 0;
 
     const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -48,7 +140,7 @@ export default function Dashboard() {
     };
 
     const confirmLogout = () => {
-        router.post('/admin/logout');
+        router.post('/logout');
     };
 
     const cancelLogout = () => {
@@ -127,8 +219,7 @@ export default function Dashboard() {
                             </a>
                         </div>
                     </nav>
-                    
-                                    </aside>
+                </aside>
 
                 {/* Main Content */}
                 <div className="flex-1 flex flex-col">
@@ -256,9 +347,9 @@ export default function Dashboard() {
                                                             style={{ width: `${category.avg_score ? (category.avg_score / 100 * 100) : 0}%` }}
                                                         />
                                                     </div>
-                                                    <span className="text-xs text-gray-500">Avg: {Math.round(category.avg_score || 0 * 10) / 10}</span>
+                                                    <span className="text-xs text-gray-500">Avg: {Math.round((category.avg_score || 0) * 10) / 10}</span>
                                                 </div>
-                                          Case_Study  </div>
+                                            </div>
                                         ))}
                                     </div>
                                 ) : (
@@ -270,12 +361,17 @@ export default function Dashboard() {
                         {/* Recent Scores */}
                         <div className="bg-white rounded-lg shadow">
                             <div className="px-6 py-4 border-b border-gray-200">
-                                <h2 className="text-lg font-medium text-gray-900">Recent Scores</h2>
+                                <div className="flex items-center justify-between">
+                                    <h2 className="text-lg font-medium text-gray-900">Recent Scores</h2>
+                                    <span className="text-sm text-gray-500">
+                                        Showing {recentScores.data.length} of {recentScores.total} scores
+                                    </span>
+                                </div>
                             </div>
                             <div className="p-6">
-                                {recentScores.length > 0 ? (
+                                {recentScores.data.length > 0 ? (
                                     <div className="space-y-3">
-                                        {recentScores.map((score) => (
+                                        {recentScores.data.map((score) => (
                                             <div key={score.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                                                 <div>
                                                     <p className="text-sm font-medium text-gray-900">{score.contestant_name}</p>
@@ -290,6 +386,61 @@ export default function Dashboard() {
                                     </div>
                                 ) : (
                                     <p className="text-gray-500 text-center py-4">No recent scores</p>
+                                )}
+                                
+                                {/* Pagination Controls */}
+                                {recentScores.last_page > 1 && (
+                                    <div className="mt-4 flex items-center justify-between">
+                                        <div className="text-sm text-gray-500">
+                                            Page {recentScores.current_page} of {recentScores.last_page}
+                                        </div>
+                                        <div className="flex items-center space-x-2">
+                                            <button
+                                                onClick={() => router.get('/admin/dashboard', { recent_page: Math.max(1, recentScores.current_page - 1) })}
+                                                disabled={recentScores.current_page === 1}
+                                                className="px-3 py-1 text-sm border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >
+                                                Previous
+                                            </button>
+                                            
+                                            <div className="flex items-center space-x-1">
+                                                {Array.from({ length: Math.min(5, recentScores.last_page) }, (_, i) => {
+                                                    let pageNum;
+                                                    if (recentScores.last_page <= 5) {
+                                                        pageNum = i + 1;
+                                                    } else if (recentScores.current_page <= 3) {
+                                                        pageNum = i + 1;
+                                                    } else if (recentScores.current_page >= recentScores.last_page - 2) {
+                                                        pageNum = recentScores.last_page - 4 + i;
+                                                    } else {
+                                                        pageNum = recentScores.current_page - 2 + i;
+                                                    }
+                                                    
+                                                    return (
+                                                        <button
+                                                            key={pageNum}
+                                                            onClick={() => router.get('/admin/dashboard', { recent_page: pageNum })}
+                                                            className={`px-3 py-1 text-sm border rounded-md ${
+                                                                pageNum === recentScores.current_page
+                                                                    ? 'bg-blue-600 text-white border-blue-600'
+                                                                    : 'border-gray-300 hover:bg-gray-100'
+                                                            }`}
+                                                        >
+                                                            {pageNum}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                            
+                                            <button
+                                                onClick={() => router.get('/admin/dashboard', { recent_page: Math.min(recentScores.last_page, recentScores.current_page + 1) })}
+                                                disabled={recentScores.current_page === recentScores.last_page}
+                                                className="px-3 py-1 text-sm border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >
+                                                Next
+                                            </button>
+                                        </div>
+                                    </div>
                                 )}
                             </div>
                         </div>
@@ -339,6 +490,54 @@ export default function Dashboard() {
                                             <p className="text-2xl font-bold text-red-600">{eliminatedContestants}</p>
                                             <p className="text-xs text-gray-500">Eliminated</p>
                                         </div>
+                                        <div className="text-center p-3 bg-orange-50 rounded">
+                                            <p className="text-2xl font-bold text-orange-600">{disqualifiedContestants}</p>
+                                            <p className="text-xs text-gray-500">Disqualified</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Recent Eliminations & Disqualifications */}
+                                <div className="mt-6">
+                                    <h3 className="text-sm font-medium text-gray-700 mb-4">Recent Actions</h3>
+                                    <div className="space-y-4">
+                                        {/* Eliminated Contestants */}
+                                        {eliminatedList.length > 0 && (
+                                            <div>
+                                                <h4 className="text-xs font-medium text-red-600 mb-2">Recently Eliminated</h4>
+                                                <div className="space-y-2">
+                                                    {eliminatedList.slice(0, 3).map((contestant: any) => (
+                                                        <div key={contestant.id} className="flex items-center justify-between p-2 bg-red-50 rounded">
+                                                            <span className="text-sm font-medium text-gray-900">{contestant.name}</span>
+                                                            <span className="text-xs text-gray-500">
+                                                                {new Date(contestant.updated_at).toLocaleDateString()}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Disqualified Contestants */}
+                                        {disqualifiedList.length > 0 && (
+                                            <div>
+                                                <h4 className="text-xs font-medium text-orange-600 mb-2">Recently Disqualified</h4>
+                                                <div className="space-y-2">
+                                                    {disqualifiedList.slice(0, 3).map((contestant: any) => (
+                                                        <div key={contestant.id} className="flex items-center justify-between p-2 bg-orange-50 rounded">
+                                                            <span className="text-sm font-medium text-gray-900">{contestant.name}</span>
+                                                            <span className="text-xs text-gray-500">
+                                                                {new Date(contestant.updated_at).toLocaleDateString()}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {eliminatedList.length === 0 && disqualifiedList.length === 0 && (
+                                            <p className="text-sm text-gray-500 text-center py-4">No eliminations or disqualifications yet</p>
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -348,57 +547,293 @@ export default function Dashboard() {
                     {/* Rankings Table */}
                     <div className="bg-white rounded-lg shadow">
                         <div className="px-6 py-4 border-b border-gray-200">
-                            <h2 className="text-lg font-medium text-gray-900">Current Rankings</h2>
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <h2 className="text-lg font-medium text-gray-900">Current Rankings</h2>
+                                    <p className="text-xs text-gray-500 mt-1">Weighted scores based on criteria percentages (300 points = 100%)</p>
+                                </div>
+                                <span className="text-sm text-gray-500">
+                                    Showing {paginatedRankings.length} of {filteredRankings.length} contestants
+                                </span>
+                            </div>
+                        </div>
+                        
+                        {/* Filtering Controls */}
+                        <div className="px-6 py-4 border-b border-gray-200 bg-gray-50">
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                {/* Search */}
+                                <div>
+                                    <label className="block text-xs font-medium text-gray-700 mb-1">Search Contestant</label>
+                                    <input
+                                        type="text"
+                                        value={searchTerm}
+                                        onChange={(e) => {
+                                            setSearchTerm(e.target.value);
+                                            setCurrentPage(1);
+                                        }}
+                                        placeholder="Search by name..."
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"
+                                    />
+                                </div>
+                                
+                                {/* Category Filter */}
+                                <div>
+                                    <label className="block text-xs font-medium text-gray-700 mb-1">Filter by Category</label>
+                                    <select
+                                        value={selectedCategory}
+                                        onChange={(e) => {
+                                            setSelectedCategory(e.target.value);
+                                            setCurrentPage(1);
+                                        }}
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"
+                                    >
+                                        <option value="all">All Categories</option>
+                                        {allCategories.map((cat: string) => (
+                                            <option key={cat} value={cat}>{cat}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                
+                                {/* Judge Filter */}
+                                <div>
+                                    <label className="block text-xs font-medium text-gray-700 mb-1">Filter by Judge</label>
+                                    <select
+                                        value={selectedJudge}
+                                        onChange={(e) => {
+                                            setSelectedJudge(e.target.value);
+                                            setCurrentPage(1);
+                                        }}
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"
+                                    >
+                                        <option value="all">All Judges</option>
+                                        {allJudges.map((judge: string) => (
+                                            <option key={judge} value={judge}>{judge}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                
+                                {/* Sort */}
+                                <div>
+                                    <label className="block text-xs font-medium text-gray-700 mb-1">Sort By</label>
+                                    <select
+                                        value={sortBy}
+                                        onChange={(e) => setSortBy(e.target.value as any)}
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"
+                                    >
+                                        <option value="rank">Rank (Score)</option>
+                                        <option value="name">Name</option>
+                                        <option value="score">Score</option>
+                                    </select>
+                                </div>
+                            </div>
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="min-w-full divide-y divide-gray-200">
-                                <thead className="bg-gray-50">
-                                    <tr>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Rank</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contestant</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Score</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="bg-white divide-y divide-gray-200">
-                                    {rankings.length > 0 ? (
-                                        rankings.map((ranking, index) => (
-                                            <tr key={index}>
-                                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                                    {index + 1}
-                                                </td>
-                                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                                    {ranking.name}
-                                                </td>
-                                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                                    <span className="font-bold">{ranking.total_score || 0}</span>
-                                                </td>
-                                                <td className="px-6 py-4 whitespace-nowrap">
-                                                    {ranking.status === 'active' ? (
-                                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
-                                                            Active
-                                                        </span>
-                                                    ) : ranking.status === 'eliminated' ? (
-                                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
-                                                            Eliminated
-                                                        </span>
-                                                    ) : (
-                                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
-                                                            {ranking.status}
-                                                        </span>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        ))
-                                    ) : (
-                                        <tr>
-                                            <td colSpan={4} className="px-6 py-4 text-center text-gray-500">
-                                                No ranking data available
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
+                            {paginatedRankings.length > 0 ? (
+                                <div className="divide-y divide-gray-200">
+                                    {paginatedRankings.map((ranking, index) => {
+                                        const actualRank = sortedRankings.findIndex(r => r.id === ranking.id) + 1;
+                                        const isExpanded = expandedRankings.has(ranking.id);
+                                        
+                                        return (
+                                            <div key={ranking.id} className="p-6">
+                                                {/* Contestant Header */}
+                                                <div className="flex items-center justify-between mb-4">
+                                                    <div className="flex items-center space-x-4">
+                                                        <div className="flex items-center justify-center w-8 h-8 bg-blue-600 text-white rounded-full font-bold">
+                                                            {actualRank}
+                                                        </div>
+                                                        <div>
+                                                            <h3 className="text-lg font-medium text-gray-900">{ranking.name}</h3>
+                                                            <div className="flex items-center space-x-2">
+                                                                <span className="text-2xl font-bold text-blue-600">{ranking.total_score.toFixed(2)}</span>
+                                                                <span className="text-sm text-gray-500">weighted score / 300</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center space-x-3">
+                                                        {/* Status Badge */}
+                                                        {ranking.status === 'active' ? (
+                                                            <span className="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
+                                                                Active
+                                                            </span>
+                                                        ) : ranking.status === 'eliminated' ? (
+                                                            <span className="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                                                Eliminated
+                                                            </span>
+                                                        ) : (
+                                                            <span className="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
+                                                                {ranking.status}
+                                                            </span>
+                                                        )}
+                                                        
+                                                        {/* Expand/Collapse Button */}
+                                                        {Object.keys(ranking.category_breakdown || {}).length > 0 && (
+                                                            <button
+                                                                onClick={() => toggleExpanded(ranking.id)}
+                                                                className="text-blue-600 hover:text-blue-800 text-sm font-medium flex items-center"
+                                                            >
+                                                                {isExpanded ? (
+                                                                    <>
+                                                                        <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+                                                                        </svg>
+                                                                        Hide Details
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                                                                        </svg>
+                                                                        Show Details
+                                                                    </>
+                                                                )}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {/* Category Breakdown - Collapsible */}
+                                                {isExpanded && Object.keys(ranking.category_breakdown || {}).length > 0 && (
+                                                    <div className="space-y-4 border-t pt-4">
+                                                        <h4 className="text-sm font-medium text-gray-700">Score Breakdown by Category:</h4>
+                                                        {Object.entries(ranking.category_breakdown).map(([categoryName, categoryData]) => (
+                                                            <div key={categoryName} className="bg-gray-50 rounded-lg p-4">
+                                                                <div className="flex items-center justify-between mb-3">
+                                                                    <h5 className="font-medium text-gray-900">{categoryName}</h5>
+                                                                    <div className="flex items-center space-x-4">
+                                                                        <span className="text-sm font-medium text-blue-600">{categoryData.weighted_score.toFixed(2)} weighted points</span>
+                                                                        <span className="text-sm text-gray-500">{categoryData.total_percentage}% total</span>
+                                                                    </div>
+                                                                </div>
+                                                                
+                                                                {/* Judges */}
+                                                                <div className="mb-3">
+                                                                    <span className="text-xs text-gray-500">Judges: </span>
+                                                                    <span className="text-xs text-gray-700">{categoryData.judges.join(', ')}</span>
+                                                                </div>
+
+                                                                {/* Criteria Details */}
+                                                                <div className="space-y-2">
+                                                                    <span className="text-xs text-gray-500">Criteria Breakdown:</span>
+                                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                                                        {categoryData.criteria.map((criteria: any, idx: number) => (
+                                                                            <div key={idx} className="flex items-center justify-between text-xs bg-white p-2 rounded border">
+                                                                                <div>
+                                                                                    <span className="font-medium text-gray-700">{criteria.name}</span>
+                                                                                    <span className="text-gray-500 ml-2">({criteria.percentage}%)</span>
+                                                                                </div>
+                                                                                <div className="text-right">
+                                                                                    <div>
+                                                                                        <span className="font-medium text-blue-600">{criteria.weighted_score.toFixed(2)}</span>
+                                                                                        <span className="text-gray-500 ml-1">/ {criteria.percentage}</span>
+                                                                                    </div>
+                                                                                    <div className="text-gray-500">
+                                                                                        {criteria.score} by {criteria.judge}
+                                                                                    </div>
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="p-8 text-center text-gray-500">
+                                    <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                                    </svg>
+                                    <h3 className="mt-2 text-sm font-medium text-gray-900">No ranking data available</h3>
+                                    <p className="mt-1 text-sm text-gray-500">
+                                        Rankings will appear once judges start scoring contestants.
+                                    </p>
+                                </div>
+                            )}
+                            
+                            {/* Pagination Controls */}
+                            {totalPages > 1 && (
+                                <div className="px-6 py-4 border-t border-gray-200 bg-gray-50">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center space-x-2">
+                                            <span className="text-sm text-gray-700">
+                                                Page {currentPage} of {totalPages}
+                                            </span>
+                                            <span className="text-sm text-gray-500">
+                                                ({filteredRankings.length} total contestants)
+                                            </span>
+                                        </div>
+                                        
+                                        <div className="flex items-center space-x-2">
+                                            {/* Items per page */}
+                                            <select
+                                                value={itemsPerPage}
+                                                onChange={(e) => {
+                                                    setItemsPerPage(Number(e.target.value));
+                                                    setCurrentPage(1);
+                                                }}
+                                                className="text-sm border border-gray-300 rounded px-2 py-1"
+                                            >
+                                                <option value={5}>5 per page</option>
+                                                <option value={10}>10 per page</option>
+                                                <option value={20}>20 per page</option>
+                                                <option value={50}>50 per page</option>
+                                            </select>
+                                            
+                                            {/* Page navigation */}
+                                            <button
+                                                onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+                                                disabled={currentPage === 1}
+                                                className="px-3 py-1 text-sm border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >
+                                                Previous
+                                            </button>
+                                            
+                                            {/* Page numbers */}
+                                            <div className="flex items-center space-x-1">
+                                                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                                                    let pageNum;
+                                                    if (totalPages <= 5) {
+                                                        pageNum = i + 1;
+                                                    } else if (currentPage <= 3) {
+                                                        pageNum = i + 1;
+                                                    } else if (currentPage >= totalPages - 2) {
+                                                        pageNum = totalPages - 4 + i;
+                                                    } else {
+                                                        pageNum = currentPage - 2 + i;
+                                                    }
+                                                    
+                                                    return (
+                                                        <button
+                                                            key={pageNum}
+                                                            onClick={() => setCurrentPage(pageNum)}
+                                                            className={`px-3 py-1 text-sm border rounded-md ${
+                                                                pageNum === currentPage
+                                                                    ? 'bg-blue-600 text-white border-blue-600'
+                                                                    : 'border-gray-300 hover:bg-gray-100'
+                                                            }`}
+                                                        >
+                                                            {pageNum}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                            
+                                            <button
+                                                onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
+                                                disabled={currentPage === totalPages}
+                                                className="px-3 py-1 text-sm border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >
+                                                Next
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </main>

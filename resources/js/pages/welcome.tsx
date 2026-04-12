@@ -13,7 +13,7 @@ export default function Welcome() {
     const handleAdminLogin = (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
-        router.post('/admin/login', {
+        router.post('/login', {
             email: adminEmail,
             password: adminPassword
         });
@@ -22,8 +22,9 @@ export default function Welcome() {
     const handleJudgeLogin = (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
-        router.post('/judge/login', {
-            pin: judgePin
+        router.post('/login', {
+            email: judgePin,
+            password: judgePin
         });
     };
 

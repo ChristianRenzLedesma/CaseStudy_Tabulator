@@ -28,9 +28,19 @@ interface CategorySummary {
     has_scores: boolean;
 }
 
+interface ScoreSummary {
+    total_scores_given: number;
+    average_score: number;
+    highest_score: number;
+    lowest_score: number;
+    overall_average: number;
+    recent_scores: any[];
+}
+
 interface ReportsIndexProps {
     contestantScores: ContestantScore[];
     categorySummaries: CategorySummary[];
+    scoreSummary: ScoreSummary;
     totalContestants: number;
     activeContestants: number;
     eliminatedContestants: number;
@@ -42,7 +52,7 @@ interface ReportsIndexProps {
 export default function ReportsIndex() {
     const { props } = usePage<any>();
     const { auth } = props as { auth: { user: { name: string } } };
-    const { contestantScores, categorySummaries, totalContestants, activeContestants, eliminatedContestants, disqualifiedContestants, totalScores, averageScore } = props as ReportsIndexProps;
+    const { contestantScores, categorySummaries, scoreSummary, totalContestants, activeContestants, eliminatedContestants, disqualifiedContestants, totalScores, averageScore } = props as ReportsIndexProps;
     const [selectedTab, setSelectedTab] = useState<'overview' | 'contestants' | 'categories'>('overview');
 
     const getStatusColor = (status: string) => {
@@ -335,12 +345,20 @@ export default function ReportsIndex() {
                                         <div className="p-6">
                                             <div className="space-y-4">
                                                 <div className="flex justify-between items-center">
-                                                    <span className="text-sm font-medium text-gray-500">Total Scores</span>
-                                                    <span className="text-lg font-bold text-gray-900">{totalScores}</span>
+                                                    <span className="text-sm font-medium text-gray-500">Total Scores Given</span>
+                                                    <span className="text-lg font-bold text-gray-900">{scoreSummary.total_scores_given}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center">
-                                                    <span className="text-sm font-medium text-gray-500">Average Score</span>
-                                                    <span className="text-lg font-bold text-blue-600">{averageScore ? averageScore.toFixed(2) : '0.00'}</span>
+                                                    <span className="text-sm font-medium text-gray-500">Overall Average</span>
+                                                    <span className="text-lg font-bold text-blue-600">{scoreSummary.overall_average ? scoreSummary.overall_average.toFixed(2) : '0.00'}</span>
+                                                </div>
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-sm font-medium text-gray-500">Highest Score</span>
+                                                    <span className="text-lg font-bold text-green-600">{scoreSummary.highest_score || '0'}</span>
+                                                </div>
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-sm font-medium text-gray-500">Lowest Score</span>
+                                                    <span className="text-lg font-bold text-red-600">{scoreSummary.lowest_score || '0'}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -375,6 +393,33 @@ export default function ReportsIndex() {
                                                 ))}
                                             </div>
                                         </div>
+                                    </div>
+                                </div>
+
+                                {/* Recent Scores */}
+                                <div className="bg-white shadow rounded-lg">
+                                    <div className="px-6 py-4 border-b border-gray-200">
+                                        <h3 className="text-lg font-medium text-gray-900">Recent Scores</h3>
+                                    </div>
+                                    <div className="p-6">
+                                        {scoreSummary.recent_scores && scoreSummary.recent_scores.length > 0 ? (
+                                            <div className="space-y-3">
+                                                {scoreSummary.recent_scores.map((score, index) => (
+                                                    <div key={score.id || index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                                        <div>
+                                                            <p className="text-sm font-medium text-gray-900">{score.contestant_name}</p>
+                                                            <p className="text-xs text-gray-500">{score.category_name} by {score.judge_name}</p>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <span className="text-lg font-bold text-blue-600">{score.value}</span>
+                                                            <p className="text-xs text-gray-500">{new Date(score.created_at).toLocaleDateString()}</p>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <p className="text-gray-500 text-center py-4">No recent scores</p>
+                                        )}
                                     </div>
                                 </div>
                             </div>

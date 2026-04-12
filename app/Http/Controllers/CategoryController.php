@@ -155,4 +155,78 @@ class CategoryController extends Controller
         return redirect()->route('admin.categories.index')
             ->with('success', 'Category deleted successfully!');
     }
+
+    public function judgeIndex()
+    {
+        $categories = DB::table('category')
+            ->select('id', 'name', 'created_at')
+            ->orderBy('name', 'asc')
+            ->get();
+
+        // Add contestant counts and criteria info for each category
+        $categories = $categories->map(function ($category) {
+            $category->contestant_count = DB::table('contestant')
+                ->where('category_id', $category->id)
+                ->count();
+            
+            $category->total_criteria = DB::table('category_criteria')
+                ->where('category_id', $category->id)
+                ->count();
+            
+            return $category;
+        });
+
+        return Inertia::render('judge/categories/index', [
+            'categories' => $categories,
+            'auth' => [
+                'user' => (object) [
+                    'id' => session('judge_id'),
+                    'name' => session('judge_name'),
+                ],
+            ]
+        ]);
+    }
+
+    public function judgeShow($id)
+    {
+        $category = DB::table('category')->where('id', $id)->first();
+        
+        if (!$category) {
+            abort(404);
+        }
+
+        $contestants = DB::table('contestant')
+            ->where('category_id', $id)
+            ->orderBy('name', 'asc')
+            ->get();
+
+        $criteria = DB::table('category_criteria')
+            ->where('category_id', $id)
+            ->orderBy('name', 'asc')
+            ->get();
+
+        $judge = (object) [
+            'id' => session('judge_id'),
+            'name' => session('judge_name'),
+        ];
+
+        // Get existing scores for this judge
+        $scores = DB::table('score')
+            ->where('category_id', $id)
+            ->where('judge_id', $judge->id)
+            ->get()
+            ->keyBy(function ($score) {
+                return $score->contestant_id . '_' . $score->criteria_id;
+            });
+
+        return Inertia::render('judge/categories/show', [
+            'category' => $category,
+            'contestants' => $contestants,
+            'criteria' => $criteria,
+            'scores' => $scores,
+            'auth' => [
+                'user' => $judge,
+            ]
+        ]);
+    }
 }

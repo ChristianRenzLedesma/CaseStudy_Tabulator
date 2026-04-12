@@ -12,7 +12,6 @@ class ContestantController extends Controller
     public function index()
     {
         $contestants = DB::table('contestant')
-            ->orderBy('order', 'asc')
             ->orderBy('name', 'asc')
             ->get();
 

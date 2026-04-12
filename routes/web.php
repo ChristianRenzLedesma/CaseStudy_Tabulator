@@ -13,12 +13,8 @@ Route::get('/', function () {
     return Inertia::render('welcome');
 })->name('home');
 
-// Admin Routes
-Route::prefix('admin')->group(function () {
-    Route::get('/login', [AdminController::class, 'showLoginForm'])->name('admin.login');
-    Route::post('/login', [AdminController::class, 'login'])->name('admin.login.post');
-    Route::post('/logout', [AdminController::class, 'logout'])->name('admin.logout');
-    
+// Admin Routes - Using custom admin auth
+Route::prefix('admin')->middleware(['admin.auth'])->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('admin.dashboard');
     
     // Category Routes
@@ -40,12 +36,12 @@ Route::prefix('admin')->group(function () {
     
     // Judge Routes
     Route::get('/judges', [JudgeController::class, 'index'])->name('admin.judges.index');
+    Route::get('/judges/create', [JudgeController::class, 'create'])->name('admin.judges.create');
     Route::post('/judges', [JudgeController::class, 'store'])->name('admin.judges.store');
     Route::get('/judges/{id}/edit', [JudgeController::class, 'edit'])->name('admin.judges.edit');
     Route::put('/judges/{id}', [JudgeController::class, 'update'])->name('admin.judges.update');
-    Route::delete('/judges/{id}', [JudgeController::class, 'destroy'])->name('admin.judges.destroy');
     Route::post('/judges/{id}/generate-pin', [JudgeController::class, 'generatePin'])->name('admin.judges.generate-pin');
-    Route::post('/judges/{id}/move', [JudgeController::class, 'move'])->name('admin.judges.move');
+    Route::delete('/judges/{id}', [JudgeController::class, 'destroy'])->name('admin.judges.destroy');
     
     // Contestant Routes
     Route::get('/contestants', [ContestantController::class, 'index'])->name('admin.contestants.index');
@@ -65,6 +61,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', function () {
         return Inertia::render('dashboard');
     })->name('dashboard');
+});
+
+// Judge Routes - Using custom judge auth
+Route::prefix('judge')->middleware(['judge.auth'])->group(function () {
+    Route::get('/dashboard', [JudgeController::class, 'judgeDashboard'])->name('judge.dashboard');
+    Route::get('/categories', [CategoryController::class, 'judgeIndex'])->name('judge.categories.index');
+    Route::get('/categories/{id}', [CategoryController::class, 'judgeShow'])->name('judge.categories.show');
+    Route::post('/score', [JudgeController::class, 'storeScore'])->name('judge.score.store');
 });
 
 require __DIR__.'/settings.php';

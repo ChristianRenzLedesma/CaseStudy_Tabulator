@@ -20,6 +20,23 @@ class ReportsController extends Controller
         // Get total scores and average from score table
         $totalScores = DB::table('score')->count();
         $averageScore = DB::table('score')->avg('value');
+        
+        // Get detailed score summary
+        $scoreSummary = [
+            'total_scores_given' => $totalScores,
+            'average_score' => (float)$averageScore,
+            'highest_score' => DB::table('score')->max('value'),
+            'lowest_score' => DB::table('score')->min('value'),
+            'overall_average' => (float)$averageScore,
+            'recent_scores' => DB::table('score')
+                ->join('contestant', 'score.contestant_id', '=', 'contestant.id')
+                ->join('category', 'score.category_id', '=', 'category.id')
+                ->join('judge', 'score.judge_id', '=', 'judge.id')
+                ->select('score.*', 'contestant.name as contestant_name', 'category.name as category_name', 'judge.name as judge_name')
+                ->orderBy('score.created_at', 'desc')
+                ->limit(10)
+                ->get()
+        ];
 
         // Get contestant scores with details from score table
         $contestantScores = DB::table('contestant')
@@ -117,6 +134,7 @@ class ReportsController extends Controller
         return Inertia::render('admin/reports/index', [
             'contestantScores' => $contestantScores,
             'categorySummaries' => $categorySummaries,
+            'scoreSummary' => $scoreSummary,
             'totalContestants' => $totalContestants,
             'activeContestants' => $activeContestants,
             'eliminatedContestants' => $eliminatedContestants,
